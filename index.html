@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DELTARUNE Web</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: "Courier New", Courier, monospace;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas#canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: 4 / 3;
+      background-color: #000000;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      outline: none;
+    }
+
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 10;
+      padding: 24px;
+      text-align: center;
+    }
+
+    #loading-overlay.hidden {
+      display: none;
+    }
+
+    #status-text {
+      font-size: 16px;
+      letter-spacing: 0.05em;
+    }
+
+    #progress-container {
+      width: min(360px, 80vw);
+      height: 14px;
+      border: 2px solid #ffffff;
+      padding: 2px;
+    }
+
+    #progress-bar {
+      width: 0%;
+      height: 100%;
+      background-color: #ffffff;
+      transition: width 0.15s ease-out;
+    }
+
+    #controls-bar {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      z-index: 20;
+      display: flex;
+      gap: 8px;
+      opacity: 0.35;
+      transition: opacity 0.2s ease;
+    }
+
+    #controls-bar:hover {
+      opacity: 1;
+    }
+
+    .hud-btn {
+      background: #000000;
+      color: #ffffff;
+      border: 1px solid #ffffff;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .hud-btn:hover {
+      background: #ffffff;
+      color: #000000;
+    }
+  </style>
+</head>
+<body>
+  <div id="controls-bar">
+    <button id="fullscreen-btn" class="hud-btn" type="button">Fullscreen</button>
+  </div>
+
+  <div id="game-wrapper">
+    <div id="loading-overlay">
+      <div id="status-text">Loading DELTARUNE...</div>
+      <div id="progress-container">
+        <div id="progress-bar"></div>
+      </div>
+    </div>
+
+    <!-- tabindex="0" lets the canvas capture arrow keys, Z, X, C, Enter, and Esc -->
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const statusText = document.getElementById("status-text");
+    const progressBar = document.getElementById("progress-bar");
+    const fullscreenBtn = document.getElementById("fullscreen-btn");
+
+    // Keep keyboard focus on the canvas so arrow keys and Z/X/C work immediately
+    function focusCanvas() {
+      canvas.focus();
+    }
+    window.addEventListener("load", focusCanvas);
+    canvas.addEventListener("click", focusCanvas);
+
+    // Prevent arrow keys and Space from scrolling the browser window
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    // Fullscreen toggle
+    fullscreenBtn.addEventListener("click", () => {
+      const wrapper = document.getElementById("game-wrapper");
+      if (!document.fullscreenElement) {
+        wrapper.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+      focusCanvas();
+    });
+
+    // Standard Emscripten / WebAssembly Module configuration
+    var Module = {
+      canvas: canvas,
+      preRun: [],
+      postRun: [
+        function () {
+          loadingOverlay.classList.add("hidden");
+          focusCanvas();
+        }
+      ],
+      print: function (text) {
+        console.log(text);
+      },
+      printErr: function (text) {
+        console.error(text);
+      },
+      setStatus: function (text) {
+        if (!text) {
+          loadingOverlay.classList.add("hidden");
+          return;
+        }
+        statusText.textContent = text;
+
+        // Parse Emscripten download progress format: "Downloading data... (loaded/total)"
+        const match = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+        if (match) {
+          const loaded = parseFloat(match[2]);
+          const total = parseFloat(match[4]);
+          if (total > 0) {
+            progressBar.style.width = Math.min(100, (loaded / total) * 100) + "%";
+          }
+        }
+      },
+      totalDependencies: 0,
+      monitorRunDependencies: function (left) {
+        this.totalDependencies = Math.max(this.totalDependencies, left);
+        if (left === 0) {
+          progressBar.style.width = "100%";
+          loadingOverlay.classList.add("hidden");
+          focusCanvas();
+        } else {
+          const done = this.totalDependencies - left;
+          const pct = (done / this.totalDependencies) * 100;
+          progressBar.style.width = pct + "%";
+          statusText.textContent = `Preparing assets (${done}/${this.totalDependencies})...`;
+        }
+      }
+    };
+
+    window.onerror = function (message) {
+      statusText.textContent = "Error loading game: " + message;
+      progressBar.style.backgroundColor = "#ff4444";
+    };
+  </script>
+
+  <!--
+    REPLACE "deltarune.js" BELOW WITH YOUR ACTUAL COMPILED RUNNER SCRIPT FILENAME
+    (e.g., index.js, runner.js, or GameMaker html5game/Deltarune.js)
+  -->
+  <script async src="deltarune.js"></script>
+</body>
+</html>
